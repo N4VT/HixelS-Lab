@@ -1,6 +1,10 @@
 name: Build APK
 on:
+  push:
+    branches: [main]
   workflow_dispatch:
+permissions:
+  contents: read
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -13,13 +17,19 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
-      - name: Ekstrak proyek
+      - name: Siapkan model AI (opsional)
         run: |
-          unzip -o HixelSLab.zip -d project
-          if [ -f realesrgan_x4.onnx ]; then cp realesrgan_x4.onnx project/app/src/main/assets/; fi
-      - name: Build
-        run: gradle -p project assembleDebug
+          if [ -f realesrgan_x4.onnx ]; then
+            mkdir -p app/src/main/assets
+            cp realesrgan_x4.onnx app/src/main/assets/
+          fi
+      - name: Build APK debug
+        run: |
+          gradle assembleDebug
+          test -s app/build/outputs/apk/debug/app-debug.apk
       - uses: actions/upload-artifact@v6
         with:
           name: HixelSLab-apk
-          path: project/app/build/outputs/apk/debug/*.apk
+          path: app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
