@@ -17,8 +17,8 @@ void main(){ vec2 uv=(gl_FragCoord.xy+off)/outSize, d=1./vec2(textureSize(t,0));
  vec4 n=(bic(uv+vec2(d.x,0))+bic(uv-vec2(d.x,0))+bic(uv+vec2(0,d.y))+bic(uv-vec2(0,d.y)))*.25;
  c=clamp(m+(m-n)*sharp,0.,1.); }"""
 
-fun gpuUpscale(src: Bitmap, scale: Int, sharp: Float, progress: (Float) -> Unit): Bitmap {
-    val tile = 512
+fun gpuUpscale(src: Bitmap, scale: Int, sharp: Float, progress: (Float, Bitmap) -> Unit): Bitmap {
+    val tile = 256
     val dpy = EGL14.eglGetDisplay(EGL14.EGL_DEFAULT_DISPLAY)
     EGL14.eglInitialize(dpy, IntArray(2), 0, IntArray(2), 1)
     val cfg = arrayOfNulls<EGLConfig>(1)
@@ -54,7 +54,7 @@ fun gpuUpscale(src: Bitmap, scale: Int, sharp: Float, progress: (Float) -> Unit)
             buf.clear(); glReadPixels(0, 0, tw, th, GL_RGBA, GL_UNSIGNED_BYTE, buf)
             val b = Bitmap.createBitmap(tw, th, Bitmap.Config.ARGB_8888); b.copyPixelsFromBuffer(buf)
             canvas.drawBitmap(b, x.toFloat(), y.toFloat(), null); b.recycle()
-            progress((y * w.toFloat() + (x + tw) * th) / (w.toFloat() * h))
+            progress((y * w.toFloat() + (x + tw) * th) / (w.toFloat() * h), out)
         }
         return out
     } finally {

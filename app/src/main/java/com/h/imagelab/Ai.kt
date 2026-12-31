@@ -5,7 +5,7 @@ import android.graphics.*
 import java.nio.FloatBuffer
 
 // Model: Real-ESRGAN x4, input NCHW 0..1, ukuran 128x128, satu file di assets
-fun aiUpscale(c: Context, src: Bitmap, progress: (Float) -> Unit): Bitmap {
+fun aiUpscale(c: Context, src: Bitmap, progress: (Float, Bitmap) -> Unit): Bitmap {
     val model = runCatching { c.assets.open("realesrgan_x4.onnx").use { it.readBytes() } }
         .getOrElse { error("Model AI belum ada. Baca README.") }
     val env = OrtEnvironment.getEnvironment()
@@ -31,9 +31,9 @@ fun aiUpscale(c: Context, src: Bitmap, progress: (Float) -> Unit): Bitmap {
                     val b = Bitmap.createBitmap(px, o, o, Bitmap.Config.ARGB_8888)
                     val w = minOf(core, src.width - x) * 4; val h = minOf(core, src.height - y) * 4
                     canvas.drawBitmap(b, Rect(pad * 4, pad * 4, pad * 4 + w, pad * 4 + h), Rect(x * 4, y * 4, x * 4 + w, y * 4 + h), null)
+                    progress(((y + (x + core).coerceAtMost(src.width).toFloat() / src.width * core) / src.height).coerceAtMost(1f), out)
                 }
             }
-            progress(((y + core).toFloat() / src.height).coerceAtMost(1f))
         }
     }
     return out

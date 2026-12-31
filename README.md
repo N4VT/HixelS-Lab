@@ -1,19 +1,20 @@
 # HixelS Lab
+# HixelS Lab 2.1
 
-Aplikasi Android untuk upscale dan mengolah gambar. Source proyek tersedia langsung di repo, tidak lagi di dalam ZIP.
+Aplikasi Android untuk mengolah gambar dan melakukan upscale GPU atau AI. Source proyek tersedia langsung di repo.
 
 ## Build APK
 
-Build APK debug bisa dijalankan di Android Studio atau dari terminal dengan JDK 17 dan Android SDK 35:
+Buka proyek di Android Studio dengan JDK 17 dan Android SDK 35, lalu jalankan **Build > Build APK(s)** atau:
 
 ```sh
 gradle assembleDebug
 ```
 
-APK hasil build berada di `app/build/outputs/apk/debug/app-debug.apk`. APK debug ini siap dipasang di perangkat Android 10 atau lebih baru; jika diminta, izinkan pemasangan dari sumber yang tidak dikenal.
+Workflow **Build APK** membuat model Real-ESRGAN ONNX dan APK debug saat ada push ke `main`, atau bisa dijalankan manual dari tab **Actions**. APK dapat diunduh dari artifact `HixelSLab-apk`. Model juga dapat dibuat lokal dengan Python, PyTorch, dan ONNX:
 
-Workflow **Build APK** berjalan otomatis saat ada push ke `main`, atau bisa dijalankan manual dari tab **Actions**. Unduh artifact `HixelSLab-apk` dari hasil workflow.
+```sh
+python export.py
+```
 
-## Upscale AI
-
-Model Real-ESRGAN ONNX tidak disertakan. Untuk mengaktifkan fitur Upscale AI, tambahkan `realesrgan_x4.onnx` di `app/src/main/assets/` sebelum build. Fitur lain tetap dapat digunakan tanpa model tersebut.
+APK debug berada di `app/build/outputs/apk/debug/app-debug.apk` dan mendukung Android 10 atau lebih baru.

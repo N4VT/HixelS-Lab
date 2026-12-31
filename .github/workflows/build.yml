@@ -17,12 +17,15 @@ jobs:
       - uses: gradle/actions/setup-gradle@v5
         with:
           gradle-version: '8.9'
-      - name: Siapkan model AI (opsional)
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.12'
+      - name: Siapkan model AI
         run: |
-          if [ -f realesrgan_x4.onnx ]; then
-            mkdir -p app/src/main/assets
-            cp realesrgan_x4.onnx app/src/main/assets/
-          fi
+          pip install torch --index-url https://download.pytorch.org/whl/cpu
+          pip install onnx
+          mkdir -p app/src/main/assets
+          python export.py
       - name: Build APK debug
         run: |
           gradle assembleDebug

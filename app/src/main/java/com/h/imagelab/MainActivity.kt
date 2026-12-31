@@ -1,6 +1,13 @@
 package com.h.imagelab
 import android.content.*
-import android.graphics.*
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
+import android.graphics.Matrix
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.ImageDecoder
+import androidx.compose.ui.graphics.Color
 import android.net.Uri
 import android.os.Bundle
 import android.provider.MediaStore
@@ -22,6 +29,9 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.layout.ContentScale
 
 enum class Tool(val title: String, val desc: String, val icon: ImageVector) {
     GPU("Upscale GPU", "Tanpa AI, cepat", Icons.Default.Speed),
@@ -30,7 +40,9 @@ enum class Tool(val title: String, val desc: String, val icon: ImageVector) {
     CONVERT("Ubah format", "PNG, JPG, WebP", Icons.Default.SwapHoriz),
     ROTATE("Putar", "90 derajat", Icons.Default.RotateRight),
     FLIP("Cermin", "Balik horizontal", Icons.Default.Flip),
-    GRAY("Hitam putih", "Filter monokrom", Icons.Default.FilterBAndW)
+    GRAY("Hitam putih", "Filter monokrom", Icons.Default.FilterBAndW),
+    SEPIA("Sepia", "Nuansa lawas", Icons.Default.PhotoFilter),
+    INVERT("Negatif", "Balik warna", Icons.Default.InvertColors)
 }
 val formats = listOf("PNG", "JPG", "WEBP")
 
@@ -39,22 +51,32 @@ class MainActivity : ComponentActivity() {
         super.onCreate(s); enableEdgeToEdge()
         val pref = getSharedPreferences("set", MODE_PRIVATE)
         setContent {
-            var dark by remember { mutableStateOf(pref.getBoolean("dark", false)) }
+            var theme by remember { mutableStateOf(pref.getString("theme", "HixelS")!!) }
+            var bg by remember { mutableStateOf(pref.getBoolean("bg", true)) }
+            var cols by remember { mutableStateOf(pref.getString("cols", "3")!!) }
+            var picked by remember { mutableStateOf<Uri?>(null) }
             var format by remember { mutableStateOf(pref.getString("fmt", "PNG")!!) }
             var tool by remember { mutableStateOf<Tool?>(null) }
             var tab by remember { mutableIntStateOf(0) }
-            val blue = Color(0xFF0053D3)
-            MaterialTheme(if (dark) darkColorScheme(primary = Color(0xFFAFC6FF)) else lightColorScheme(primary = blue, primaryContainer = Color(0xFFDCE6FF))) {
+            val base = darkColorScheme(primary = Color(0xFF3D9BFF), background = Color(0xFF1C1E45), surface = Color(0xFF1C1E45), surfaceVariant = Color(0xFF4A4C6B), surfaceContainer = Color(0xFF2B2D55), surfaceContainerHighest = Color(0xFF4A4C6B))
+            val scheme = when {
+                theme == "AMOLED" -> base.copy(background = Color.Black, surface = Color.Black, surfaceContainer = Color(0xFF101010))
+                theme == "Material You" && android.os.Build.VERSION.SDK_INT >= 31 -> dynamicDarkColorScheme(this)
+                theme == "Liquid Glass" -> base.copy(surfaceContainerHighest = Color(0x33FFFFFF), surfaceContainer = Color(0x22FFFFFF))
+                else -> base
+            }
+            MaterialTheme(scheme) {
                 val t = tool
-                if (t != null) { BackHandler { tool = null }; Editor(t, format) { tool = null } }
+                if (t != null) { BackHandler { tool = null }; Editor(t, format, picked) { tool = null; picked = null } }
                 else Scaffold(bottomBar = {
                     NavigationBar {
-                        listOf("Beranda" to Icons.Default.Home, "Pengaturan" to Icons.Default.Settings).forEachIndexed { i, (n, ic) ->
+                        listOf("Beranda" to Icons.Default.Home, "Galeri" to Icons.Default.PhotoLibrary, "Pengaturan" to Icons.Default.Settings).forEachIndexed { i, (n, ic) ->
                             NavigationBarItem(tab == i, { tab = i }, { Icon(ic, null) }, label = { Text(n) })
                         }
                     }
                 }) { pad ->
-                    if (tab == 0) LazyVerticalGrid(GridCells.Fixed(2), Modifier.padding(pad), contentPadding = PaddingValues(16.dp),
+                    if (tab == 1) Box(Modifier.padding(pad)) { Gallery(cols.toInt()) { picked = it; tool = Tool.GPU } }
+                    else if (tab == 0) LazyVerticalGrid(GridCells.Fixed(2), Modifier.padding(pad), contentPadding = PaddingValues(16.dp),
                         horizontalArrangement = Arrangement.spacedBy(12.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                         item(span = { GridItemSpan(2) }) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -74,11 +96,25 @@ class MainActivity : ComponentActivity() {
                                 }
                             }
                         }
-                    } else Column(Modifier.padding(pad).padding(16.dp)) {
-                        Text("Pengaturan", style = MaterialTheme.typography.headlineSmall)
-                        ListItem({ Text("Mode gelap") }, trailingContent = { Switch(dark, { dark = it; pref.edit().putBoolean("dark", it).apply() }) })
-                        ListItem({ Text("Format simpan") }, supportingContent = { Chips(formats, format) { format = it; pref.edit().putString("fmt", it).apply() } })
-                        ListItem({ Text("Privasi") }, supportingContent = { Text("Tanpa izin internet. Gambar tidak keluar dari HP.") })
+                    } else Column(Modifier.padding(pad).verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                        Text("Pengaturan", style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                        Box(Modifier.fillMaxWidth().aspectRatio(1.1f).clip(RoundedCornerShape(28.dp))) {
+                            Image(painterResource(R.drawable.credit), null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+                            Column(Modifier.fillMaxWidth().align(Alignment.BottomStart).background(Brush.verticalGradient(listOf(Color.Transparent, Color(0xCC000000)))).padding(20.dp)) {
+                                Text("HixelS Lab 2.1", color = Color.White, style = MaterialTheme.typography.headlineMedium, fontWeight = FontWeight.Bold)
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Text("By Navt · @navt.ooh ", color = Color.White)
+                                    val tt = resources.getIdentifier("tiktok", "drawable", packageName)
+                                    if (tt != 0) Image(painterResource(tt), "TikTok", Modifier.size(18.dp)) else Text("(TikTok)", color = Color.White)
+                                }
+                                Text("Art: tuanzioo", color = Color.LightGray, style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                        Setting("Tema", Icons.Default.Palette) { Chips(listOf("HixelS", "Material You", "Liquid Glass", "AMOLED"), theme) { theme = it; pref.edit().putString("theme", it).apply() } }
+                        Setting("Format simpan", Icons.Default.Image) { Chips(formats, format) { format = it; pref.edit().putString("fmt", it).apply() } }
+                        Setting("Kolom galeri", Icons.Default.GridView) { Chips(listOf("3", "4", "5"), cols) { cols = it; pref.edit().putString("cols", it).apply() } }
+                        Setting("Tetap proses saat ditutup", Icons.Default.Sync) { Switch(bg, { bg = it; pref.edit().putBoolean("bg", it).apply() }) }
+                        Setting("Privasi", Icons.Default.Lock) { Text("Tanpa izin internet") }
                     }
                 }
             }
@@ -86,74 +122,73 @@ class MainActivity : ComponentActivity() {
     }
 }
 
+@Composable fun Setting(title: String, icon: ImageVector, body: @Composable () -> Unit) = Card(Modifier.fillMaxWidth()) {
+    Column(Modifier.padding(16.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically) { Icon(icon, null, tint = MaterialTheme.colorScheme.primary); Spacer(Modifier.width(12.dp)); Text(title, fontWeight = FontWeight.SemiBold) }
+        Spacer(Modifier.height(8.dp)); body()
+    }
+}
+
 @Composable fun Chips(items: List<String>, sel: String, on: (String) -> Unit) =
-    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) { items.forEach { FilterChip(sel == it, { on(it) }, { Text(it) }) } }
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) { items.forEach { FilterChip(sel == it, { on(it) }, { Text(it) }) } }
 
 @OptIn(ExperimentalMaterial3Api::class)
-@Composable fun Editor(tool: Tool, defaultFmt: String, back: () -> Unit) {
+@Composable fun Editor(tool: Tool, defaultFmt: String, start: Uri?, back: () -> Unit) {
     val c = androidx.compose.ui.platform.LocalContext.current
-    val scope = rememberCoroutineScope()
     var src by remember { mutableStateOf<Bitmap?>(null) }
-    var result by remember { mutableStateOf<Bitmap?>(null) }
-    var busy by remember { mutableStateOf(false) }
-    var progress by remember { mutableFloatStateOf(0f) }
-    var msg by remember { mutableStateOf("") }
+    val busy = Work.busy; val result = Work.result
+    fun load(uri: Uri) = Work.run(c) {
+        val b = ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, uri)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }.copy(Bitmap.Config.ARGB_8888, false)
+        src = b; Work.before = Work.small(b); Work.result = null
+    }
+    LaunchedEffect(Unit) { if (!Work.busy) { Work.result = null; Work.before = null; Work.msg = ""; start?.let { load(it) } } }
     var scale by remember { mutableStateOf("2x") }
     var fmt by remember { mutableStateOf(if (tool == Tool.COMPRESS) "JPG" else defaultFmt) }
     var quality by remember { mutableFloatStateOf(80f) }
     var sharp by remember { mutableFloatStateOf(0.4f) }
-    fun job(block: suspend () -> Unit) = scope.launch {
-        busy = true; msg = ""; progress = 0f
-        try { withContext(Dispatchers.Default) { block() } }
-        catch (e: Throwable) { msg = if (e is OutOfMemoryError) "Memori tidak cukup. Pakai gambar lebih kecil." else e.message ?: "Gagal memproses" }
-        busy = false
-    }
-    val pick = rememberLauncherForActivityResult(PickVisualMedia()) { uri: Uri? ->
-        if (uri != null) job {
-            src = ImageDecoder.decodeBitmap(ImageDecoder.createSource(c.contentResolver, uri)) { d, _, _ -> d.allocator = ImageDecoder.ALLOCATOR_SOFTWARE }
-                .copy(Bitmap.Config.ARGB_8888, false)
-            result = null
-        }
-    }
+    val pick = rememberLauncherForActivityResult(PickVisualMedia()) { uri: Uri? -> if (uri != null) load(uri) }
     // Sedang memproses: tombol kembali ditahan
-    BackHandler(busy) {}
-    Scaffold(topBar = { TopAppBar({ Text(tool.title) }, navigationIcon = { IconButton(back, enabled = !busy) { Icon(Icons.Default.ArrowBack, "Kembali") } }) }) { pad ->
+    Scaffold(topBar = { TopAppBar({ Text(tool.title) }, navigationIcon = { IconButton(back) { Icon(Icons.Default.ArrowBack, "Kembali") } }) }) { pad ->
         Column(Modifier.padding(pad).padding(16.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             OutlinedButton({ pick.launch(PickVisualMediaRequest(PickVisualMedia.ImageOnly)) }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Pilih gambar") }
-            (result ?: src)?.let {
-                val preview = remember(it) { val k = minOf(1f, 1600f / maxOf(it.width, it.height))
-                    Bitmap.createScaledBitmap(it, maxOf(1, (it.width * k).toInt()), maxOf(1, (it.height * k).toInt()), true).asImageBitmap() }
-                Image(preview, null, Modifier.fillMaxWidth().heightIn(max = 360.dp))
-                Text("${if (result != null) "Hasil" else "Asli"}: ${it.width} × ${it.height}")
-            }
+            val shown = if (busy) Work.live ?: Work.before else Work.before
+            if (result != null && !busy) Compare(Work.before!!, remember(result) { Work.small(result) })
+            else shown?.let { Image(it.asImageBitmap(), null, Modifier.fillMaxWidth().heightIn(max = 360.dp)) }
+            src?.let { Text("Asli ${it.width} × ${it.height}" + (result?.let { r -> ", hasil ${r.width} × ${r.height}" } ?: "")) }
             if (tool == Tool.GPU) {
+                Text("Skala $scale" + (src?.let { " (${it.width * scale.dropLast(1).toInt()} × ${it.height * scale.dropLast(1).toInt()})" } ?: ""))
                 Chips(listOf("2x", "3x", "4x"), scale) { scale = it }
-                Text("Ketajaman"); Slider(sharp, { sharp = it })
+                Text("Ketajaman ${(sharp * 100).toInt()}%"); Slider(sharp, { sharp = it })
             }
             if (tool == Tool.COMPRESS) Chips(listOf("JPG", "WEBP"), if (fmt == "PNG") "JPG" else fmt) { fmt = it }
             if (tool == Tool.CONVERT) Chips(formats, fmt) { fmt = it }
             if (tool == Tool.COMPRESS) { Text("Kualitas ${quality.toInt()}%"); Slider(quality, { quality = it }, valueRange = 10f..100f) }
             src?.let { s ->
-                Button({ job {
+                Button({ Work.run(c) {
                     val n = if (tool == Tool.AI) 4 else if (tool == Tool.GPU) scale.dropLast(1).toInt() else 1
                     check(n == 1 || s.width.toLong() * s.height * n * n <= 36_000_000L) { "Hasil terlalu besar. Pilih skala atau gambar lebih kecil." }
-                    result = when (tool) {
-                        Tool.GPU -> gpuUpscale(s, n, sharp) { progress = it }
-                        Tool.AI -> aiUpscale(c, s) { progress = it }
-                        Tool.ROTATE, Tool.FLIP -> (result ?: s).let { b ->
-                            val m = android.graphics.Matrix().apply { if (tool == Tool.ROTATE) postRotate(90f) else postScale(-1f, 1f) }
+                    var last = 0L
+                    val step: (Float, Bitmap) -> Unit = { p, o -> ensureActive(); Work.progress = p
+                        if (System.currentTimeMillis() - last > 300) { Work.live = Work.small(o); last = System.currentTimeMillis() } }
+                    val out = when (tool) {
+                        Tool.GPU -> gpuUpscale(s, n, sharp, step)
+                        Tool.AI -> aiUpscale(c, s, step)
+                        Tool.ROTATE, Tool.FLIP -> s.let { b ->
+                            val m = Matrix().apply { if (tool == Tool.ROTATE) postRotate(90f) else postScale(-1f, 1f) }
                             Bitmap.createBitmap(b, 0, 0, b.width, b.height, m, true) }
                         Tool.GRAY -> Bitmap.createBitmap(s.width, s.height, Bitmap.Config.ARGB_8888).also {
-                            android.graphics.Canvas(it).drawBitmap(s, 0f, 0f, android.graphics.Paint().apply {
-                                colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix().apply { setSaturation(0f) })
-                            }) }
+                            Canvas(it).drawBitmap(s, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(ColorMatrix().apply { setSaturation(0f) }) }) }
+                        Tool.SEPIA, Tool.INVERT -> Bitmap.createBitmap(s.width, s.height, Bitmap.Config.ARGB_8888).also {
+                            val m = if (tool == Tool.INVERT) floatArrayOf(-1f,0f,0f,0f,255f, 0f,-1f,0f,0f,255f, 0f,0f,-1f,0f,255f, 0f,0f,0f,1f,0f)
+                                else floatArrayOf(.39f,.77f,.19f,0f,0f, .35f,.69f,.17f,0f,0f, .27f,.53f,.13f,0f,0f, 0f,0f,0f,1f,0f)
+                            Canvas(it).drawBitmap(s, 0f, 0f, Paint().apply { colorFilter = ColorMatrixColorFilter(m) }) }
                         else -> s
                     }
+                    Work.result = out; Work.msg = save(c.applicationContext, out, fmt, quality.toInt())
                 } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Proses") }
             }
-            if (busy) { if (progress > 0f) LinearProgressIndicator({ progress }, Modifier.fillMaxWidth()) else LinearProgressIndicator(Modifier.fillMaxWidth()) }
-            result?.let { r -> Button({ job { msg = save(c, r, fmt, quality.toInt()) } }, Modifier.fillMaxWidth(), enabled = !busy) { Text("Simpan ke galeri") } }
-            Text(msg)
+            if (busy) { LinearProgressIndicator({ Work.progress }, Modifier.fillMaxWidth()); Text("${(Work.progress * 100).toInt()}%"); TextButton({ Work.cancel() }) { Text("Batalkan") } }
+            Text(Work.msg)
         }
     }
 }
